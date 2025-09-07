@@ -1,3 +1,4 @@
+## Purpose
 
 This document collects all Architecture Decision Records (ADRs) made for the project. Each ADR captures a significant architectural decision along with its context, the decision itself, and its consequences. This helps maintain a clear history of why decisions were made, facilitating future understanding and evolution of the system.
 
@@ -5,13 +6,13 @@ This document collects all Architecture Decision Records (ADRs) made for the pro
 
 ## ADR-0000: CLEAN/SOLID/Testability
 
-### Context
+#### Context
 The codebase needs to be maintainable, scalable, and testable. Adhering to well-known principles such as CLEAN architecture and SOLID principles ensures separation of concerns, modularity, and ease of testing.
 
-### Decision
+#### Decision
 Adopt CLEAN architecture and SOLID principles throughout the codebase. Emphasize testability by designing components with clear boundaries and dependencies that can be easily mocked or stubbed in tests.
 
-### Consequences
+#### Consequences
 - Improved code maintainability and readability.
 - Easier to write unit and integration tests.
 - Facilitates future refactoring and feature additions.
@@ -23,10 +24,10 @@ Adopt CLEAN architecture and SOLID principles throughout the codebase. Emphasize
 
 **Status:** Accepted
 
-### Context
+#### Context
 qsh is a security‑critical transport and identity system. The implementation must minimize memory‑safety bugs, support modern transports (QUIC), integrate strong cryptography (including post‑quantum), and deliver predictable performance under load. We compared Go and Rust given team experience and ecosystem maturity.
 
-### Decision
+#### Decision
 Implement the reference server (`qshd`) and client (`qsh`) in **Rust**.
 
 Rationale:
@@ -36,7 +37,7 @@ Rationale:
 - **Tooling for correctness:** `cargo`, `clippy`, `miri`, property testing (`proptest`/`quickcheck`), and fuzzing (`cargo-fuzz`/libFuzzer/AFL++) fit our security posture.
 - **Performance & ergonomics:** Zero‑cost abstractions, `no_std` potential for constrained targets, and async I/O (`tokio`/`async-std`) for high‑concurrency servers.
 
-### Consequences
+#### Consequences
 - **Pros**
   - Strong compile‑time guarantees reduce entire classes of vulnerabilities.
   - Excellent QUIC and async ecosystems for our transport model.
@@ -53,13 +54,13 @@ Rationale:
 
 ## ADR-0003: Fixed Cryptographic Suite (No Negotiation)
 
-### Context
+#### Context
 Most secure protocols (e.g., TLS, SSH) support cryptographic negotiation, but this increases complexity, attack surface, and interoperability failures. qsh prioritizes simplicity and strong security defaults over legacy compatibility.
 
-### Decision
+#### Decision
 qsh uses a **fixed, non-negotiable cryptographic suite** (no on-wire algorithm identifiers). Suite: X25519, Ed25519, ML-KEM-768, ML-DSA-44, XChaCha20-Poly1305, HKDF-SHA-384. Shared secret concatenation order: `x25519_shared || mlkem_shared` (no length prefixes) before HKDF-Extract; hybrid signatures require both signature parts (Ed25519 + ML-DSA-44) to verify.
 
-### Consequences
+#### Consequences
 - Eliminates downgrade attacks and negotiation logic.
 - Simplifies implementation and testing.
 - No support for legacy or alternate algorithms; requires all peers to be updated in lockstep for future cryptographic agility.
@@ -68,13 +69,13 @@ qsh uses a **fixed, non-negotiable cryptographic suite** (no on-wire algorithm i
 
 ## ADR-0004: Hybrid Post-Quantum + Classical
 
-### Context
+#### Context
 Post-quantum (PQ) cryptography is new and evolving; some algorithms may be found vulnerable. Classical algorithms are well-studied but not quantum-safe. Hybrid approaches combine both to hedge risks.
 
-### Decision
+#### Decision
 qsh mandates **hybrid key exchange and signatures**: classical (X25519, Ed25519) + PQ (ML-KEM-768, ML-DSA-44). KEM shared secrets concatenate exactly as `x25519_shared || mlkem_shared` into HKDF-Extract. Signatures are produced and verified independently; success requires both. No algorithm negotiation is permitted.
 
-### Consequences
+#### Consequences
 - Achieves security unless both PQ and classical algorithms are broken.
 - Increases handshake size and computational cost.
 - Implementation must carefully combine keys and signatures to avoid downgrade or cross-protocol attacks.
@@ -83,17 +84,17 @@ qsh mandates **hybrid key exchange and signatures**: classical (X25519, Ed25519)
 
 ## ADR-0005: Port Assignment
 
-### Context
+#### Context
 qsh aspires to be a drop-in, modern successor to SSH. Operators, firewalls, scanners, and muscle memory already associate **port 22** with “secure remote shell.” Using other ports (e.g., 443) introduces collisions with web servers and load balancers, while brand-new ports create deployment friction (change tickets, firewall updates, unfamiliarity). QUIC benefits from UDP, but many networks still block arbitrary UDP.
 
-### Decision
+#### Decision
 qsh standardizes on the **SSH well-known port**:
 - **22/UDP** — preferred transport (QUIC, `ALPN=qshq/1`) for migration, multipath, and better loss recovery.
 - **22/TCP** — mandatory fallback (qsh-over-TCP with the `QSH1\n` preface) for networks that block UDP.
 
 Servers SHOULD listen on both; clients MUST attempt UDP first and seamlessly fall back to TCP when QUIC is unavailable.
 
-### Consequences
+#### Consequences
 - **Operational simplicity:** Reuses existing firewall rules, monitoring, and admin expectations for remote shell. Fewer tickets and fewer surprises.
 - **Clear coexistence story:** During migration, SSH can temporarily move to an alternate port (e.g., `2222/TCP`) while qsh takes **22**. Fast rollback is straightforward.
 - **Avoids 443 entanglement:** No SNI multiplexing, TLS termination complexity, or web/app collisions. Web servers keep 443; qsh owns 22.
@@ -111,13 +112,13 @@ Servers SHOULD listen on both; clients MUST attempt UDP first and seamlessly fal
 
 ## ADR-0006: Handshake Encoding with Deterministic CBOR
 
-### Context
+#### Context
 Binary protocol encoding must be unambiguous, compact, and easy to implement in multiple languages. JSON is not suitable for cryptographic handshakes due to ambiguity and lack of canonicalization.
 
-### Decision
+#### Decision
 All handshake and authentication messages are encoded using **deterministic CBOR** (RFC 8949 §4.2.1). An explicit `pad` field carries padding that is excluded from the transcript hash, enabling adaptive length hiding without invalidating signatures or confirm tags.
 
-### Consequences
+#### Consequences
 - No ambiguity in encoding; signatures are stable across implementations.
 - Enables cross-language interoperability.
 - Slight complexity in enforcing deterministic encoding, but mature libraries exist.
@@ -126,13 +127,13 @@ All handshake and authentication messages are encoded using **deterministic CBOR
 
 ## ADR-0007: Authorized Keys Model, No CA by Default
 
-### Context
+#### Context
 SSH supports both raw public keys and CA-signed user/host certificates. PKI adds complexity and operational overhead.
 
-### Decision
+#### Decision
 qsh adopts the **authorized_keys** model: each server and user maintains a list of trusted peer public keys (or their hashes). No CA or PKI is required or assumed by default, though extension is possible.
 
-### Consequences
+#### Consequences
 - Simple, auditable trust model.
 - No need for CA infrastructure or certificate management.
 - Manual key distribution and rotation; optional support for CA extensions in future.
@@ -141,13 +142,13 @@ qsh adopts the **authorized_keys** model: each server and user maintains a list 
 
 ## ADR-0008: TOFU-Plus for Host Keys
 
-### Context
+#### Context
 Traditional SSH uses Trust On First Use (TOFU) for host keys, warning on changes but not enforcing pinning. This is vulnerable to MITM on first connection.
 
-### Decision
+#### Decision
 qsh implements a **TOFU-Plus** model: on first connection, the client pins the host hybrid key. Subsequent connections MUST present the same key or a rotation object (Stage 3) signed by the old key. A claimed rotation without a valid old-key signature is a hard failure (no silent override). Optional out-of-band attestation can strengthen first-use trust.
 
-### Consequences
+#### Consequences
 - Protects against host key changes and MITM after first use.
 - Still vulnerable to MITM on initial connection unless out-of-band verification is used.
 - User experience similar to SSH, but with stronger warnings and optional attestation.
@@ -156,13 +157,13 @@ qsh implements a **TOFU-Plus** model: on first connection, the client pins the h
 
 ## ADR-0009: Per-Channel (Per-Direction) Rekeying
 
-### Context
+#### Context
 Long-lived connections (e.g., shells, port forwards) may be vulnerable to key compromise or cryptanalysis over time. SSH and TLS support periodic rekeying.
 
-### Decision
+#### Decision
 qsh supports **per-channel, per-direction rekeying**: each direction of a logical channel rekeys independently after ≥1 MiB plaintext sent OR 30 s since last rekey (whichever first). Rekey uses chained HKDF: `k_ch' = HKDF-Expand(k_ch, "qsh v1 ch rekey" || uint64(counter), key_len)` providing forward secrecy windows. Either side may initiate; simultaneous attempts resolve by lower channel id.
 
-### Consequences
+#### Consequences
 **Pros**
 - Limits compromise blast radius to one direction of one channel.
 - Narrows cryptanalytic window (≤1 MiB / 30 s) vs multi-GB/hour keys.
@@ -178,13 +179,13 @@ qsh supports **per-channel, per-direction rekeying**: each direction of a logica
 
 ## ADR-0010: No 0-RTT
 
-### Context
+#### Context
 QUIC supports 0-RTT data for lower latency, but this is vulnerable to replay and precludes strong authentication.
 
-### Decision
+#### Decision
 qsh disables and forbids **0-RTT application data**. Even with future resumption tickets (Stage 3) a fresh hybrid KEM and confirm phase run before any user payload.
 
-### Consequences
+#### Consequences
 - Avoids replay and pre-authentication attacks.
 - Slightly increased connection latency.
 - Simpler implementation and auditing.
@@ -193,13 +194,13 @@ qsh disables and forbids **0-RTT application data**. Even with future resumption
 
 ## ADR-0011: Fallback Behavior with Banner Preface
 
-### Context
+#### Context
 Some clients or network tools may connect to qsh endpoints expecting SSH or HTTP. Providing a recognizable banner aids diagnostics and fallback.
 
-### Decision
+#### Decision
 qsh servers send a **fixed ASCII preface** `QSH1\n` on TCP connections prior to HELLO. Legacy SSH clients fail fast with protocol mismatch; scanners observe deterministic behavior. QUIC path relies on ALPN instead (no preface).
 
-### Consequences
+#### Consequences
 - Easier diagnostics and protocol negotiation.
 - Minor risk of banner-based fingerprinting.
 - Banner must not leak sensitive information.
