@@ -1,5 +1,3 @@
-# ADR-0001: Fixed Cryptographic Suite (No Negotiation)
-
 **Status:** Accepted
 
 ## Context
